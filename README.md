@@ -12,12 +12,17 @@ To the computer it looks like an ordinary Bluetooth pen tablet, so no driver is 
 
 ## What you need
 
-- **A Supernote Manta or Nomad** (A5 X2 / A6 X2) with **Sideloading** switched on (Settings → Security & Privacy → Sideloading). Tested on a Nomad running Chauvet 3.31.45. Other Android 9+ tablets with a pen may work too; the tablet's Bluetooth has to support acting as a "HID device", and the Supernote's does.
+- **A Supernote Manta or Nomad** (A5 X2 / A6 X2) with **Sideloading** switched on (Settings → Security & Privacy → Sideloading). Tested on a Manta and a Nomad running Chauvet 3.31.45. Other Android 9+ tablets with a pen may work too; the tablet's Bluetooth has to support acting as a "HID device", and the Supernote's does.
 - **A Linux computer with Bluetooth**, BlueZ (`bluetoothctl`), Python 3 and polkit (`pkexec`). Almost every desktop Linux has these already.
 
 ## Install
 
-**On the tablet:** download `SuperPen.apk` from the [latest release](../../releases/latest) and install it. The simplest way is with the cable and `adb install SuperPen.apk`.
+**On the tablet**, the app goes on with `adb` over the USB cable. (Copying the APK to the tablet and tapping it doesn't work: Supernote's file manager won't install apps.)
+
+1. Install adb on the computer if you don't have it: `sudo pacman -S android-tools` (Arch), `sudo apt install adb` (Debian/Ubuntu) or `sudo dnf install android-tools` (Fedora).
+2. Download `SuperPen.apk` from the [latest release](../../releases/latest).
+3. On the tablet, switch on **Settings → Security & Privacy → Sideloading**, then plug it into the computer. If it asks to allow USB debugging, tap **Allow**.
+4. Run `adb install SuperPen.apk` (from the folder you downloaded it to). It says **Success**.
 
 **On the computer:**
 
@@ -31,8 +36,9 @@ This adds the `superpen` command, a **SuperPen** entry in your app launcher, and
 
 ## First time: pair the tablet
 
-1. On the tablet, turn Bluetooth on and **stay on its Bluetooth settings page**. That page is what makes the tablet visible to other devices.
-2. On the computer, run `superpen pair`, pick your tablet from the list, and tap **Pair** on the tablet when it asks.
+1. On the tablet, turn Bluetooth on, open **SuperPen**, tap **Pair**, then **Allow**. That makes the tablet visible to other devices for two minutes. (Supernote's own Bluetooth page does not.)
+2. On the computer, run `superpen pair` in a terminal and pick your tablet from the list. If it isn't listed, press Enter to look again.
+3. Tap **Pair** on the tablet when it asks, and type your password on the computer when asked. It connects straight away, and you can draw.
 
 ## Every time
 

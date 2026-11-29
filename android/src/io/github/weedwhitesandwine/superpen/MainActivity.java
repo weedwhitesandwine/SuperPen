@@ -7,7 +7,10 @@ import android.bluetooth.BluetoothHidDevice;
 import android.bluetooth.BluetoothHidDeviceAppQosSettings;
 import android.bluetooth.BluetoothHidDeviceAppSdpSettings;
 import android.bluetooth.BluetoothProfile;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -62,12 +65,25 @@ public class MainActivity extends Activity {
     String status = "starting…";
     boolean registered;
 
+    // Tell the user as soon as a computer has paired, before it connects.
+    final BroadcastReceiver bondReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+            if (d == null || host != null) return;
+            if (i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, 0) == BluetoothDevice.BOND_BONDED) {
+                visibleUntil = 0;
+                setStatus("paired with " + d.getName() + ": connecting…");
+            }
+        }
+    };
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         loadSettings();
         pad = new PadView(this);
         setContentView(pad);
+        registerReceiver(bondReceiver, new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED));
         startSender();
         startBluetooth();
     }
@@ -79,7 +95,12 @@ public class MainActivity extends Activity {
         if (hid != null && !registered) register();
     }
 
+    String baseStatus = "starting…";
+
     void setStatus(String s) {
+        baseStatus = s;
+        if (host == null && SystemClock.uptimeMillis() < visibleUntil)
+            s = "visible for 2 minutes: run superpen pair on the computer";
         status = s;
         Log.i(TAG, s);
         pad.invalidate();
@@ -122,7 +143,7 @@ public class MainActivity extends Activity {
                 // Reconnect to the computer used last time. The first connection is made from
                 // the computer (superpen pair, then superpen).
                 String last = prefs().getString("host", null);
-                if (last == null) { setStatus("waiting: run superpen on the computer"); return; }
+                if (last == null) { setStatus("not paired yet: tap Pair, then run superpen pair on the computer"); return; }
                 try {
                     hid.connect(BluetoothAdapter.getDefaultAdapter().getRemoteDevice(last));
                     setStatus("connecting…");
@@ -149,6 +170,23 @@ public class MainActivity extends Activity {
         if (!ok) setStatus("this tablet refused to act as a Bluetooth pen");
     }
 
+    // Pair: make the tablet visible for two minutes so `superpen pair` can find it. Supernote's
+    // own Bluetooth page does not make the tablet visible.
+    static final int VISIBLE_S = 120;
+    long visibleUntil;
+
+    void makeVisible() {
+        Intent i = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
+        i.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, VISIBLE_S);
+        try {
+            startActivity(i);
+            visibleUntil = SystemClock.uptimeMillis() + VISIBLE_S * 1000L;
+            pad.postDelayed(() -> setStatus(baseStatus), VISIBLE_S * 1000L + 500);
+        } catch (Exception e) {
+            setStatus("couldn't make the tablet visible");
+        }
+    }
+
     // Close: hang up and shut the app. (Supernote's home button only covers the app, which
     // would otherwise stay connected.)
     void closeApp() {
@@ -158,6 +196,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try { unregisterReceiver(bondReceiver); } catch (Exception ignored) {}
         if (sender != null) sender.interrupt();
         if (hid != null) {
             try { hid.unregisterApp(); } catch (Exception ignored) {}
@@ -260,6 +299,7 @@ public class MainActivity extends Activity {
         final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
         final RectF settingsBtn = new RectF(24, 24, 234, 104);
         final RectF closeBtn = new RectF(254, 24, 464, 104);
+        final RectF pairBtn = new RectF(484, 24, 694, 104);
         final List<Object[]> buttons = new ArrayList<>();   // {RectF, action}
         boolean editing, startedOnButton;
         // editor working copy, in screen pixels
@@ -287,11 +327,12 @@ public class MainActivity extends Activity {
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) {
                 requestUnbufferedDispatch(e);
-                startedOnButton = settingsBtn.contains(e.getX(), e.getY()) || closeBtn.contains(e.getX(), e.getY());
+                startedOnButton = settingsBtn.contains(e.getX(), e.getY()) || closeBtn.contains(e.getX(), e.getY()) || pairBtn.contains(e.getX(), e.getY());
             }
             if (startedOnButton) {
                 if (a == MotionEvent.ACTION_UP && settingsBtn.contains(e.getX(), e.getY())) openEditor();
                 if (a == MotionEvent.ACTION_UP && closeBtn.contains(e.getX(), e.getY())) closeApp();
+                if (a == MotionEvent.ACTION_UP && pairBtn.contains(e.getX(), e.getY())) makeVisible();
                 return true;
             }
             if (a == MotionEvent.ACTION_DOWN) { touching = true; removeCallbacks(penAway); }
@@ -452,7 +493,8 @@ public class MainActivity extends Activity {
                 line.setPathEffect(null);
                 button(c, settingsBtn, "Settings", false, null);
                 button(c, closeBtn, "Close", false, null);
-                c.drawText(status, 490, 77, text);
+                button(c, pairBtn, "Pair", false, null);
+                c.drawText(status, 24, 160, text);
                 return;
             }
             RectF P = preview();
