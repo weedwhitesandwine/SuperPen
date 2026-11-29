@@ -6,7 +6,7 @@ Use your **Supernote as a wireless pen tablet for Linux**, over Bluetooth.
 
 Supernote's own InkFlow app turns the tablet into a drawing tablet, but only over a USB cable and only with Windows or macOS. SuperPen does it over Bluetooth, with Linux. You draw on the Supernote and the cursor moves on your computer, with pen pressure, the eraser and the pen's side button. Nothing is drawn on the tablet itself.
 
-To the computer it looks like an ordinary Bluetooth pen tablet, so no driver is needed and it works on any desktop, Wayland or X11. It has been tested with GIMP, which handles it perfectly. Pinta on Wayland only draws the start of each stroke; GIMP gets the same pen data, so that's Pinta's own pen handling.
+To the computer it looks like an ordinary Bluetooth pen tablet, so no driver is needed and it works on any desktop, Wayland or X11. It has been tested with GIMP, which handles it perfectly, and Inkscape. Pinta on Wayland only draws the start of each stroke; GIMP gets the same pen data, so that's Pinta's own pen handling.
 
 *Not made by or affiliated with Ratta / Supernote.*
 
@@ -63,6 +63,7 @@ If you'd rather use Supernote's InkFlow with the cable: Linux already sees the t
 - **"Couldn't reach a tablet"**: SuperPen must be open on the tablet's screen, with Bluetooth on. Android disconnects it whenever another app is in front.
 - **Drawing feels jerky**: the fast setting wasn't applied (you cancelled the password, or the tablet reconnected). Run `superpen` again.
 - **The cursor moves but nothing draws**: check that your program is set to use a pen or tablet. GIMP, for example, needs its input device set under *Edit → Input Devices*.
+- **The side button doesn't erase in Inkscape**: turn on *Edit → Preferences → Input/Output → Input devices → Switch tool based on tablet device* and restart Inkscape. The first time, pick the Eraser tool once while holding the button; Inkscape remembers it.
 - **Starting again**: `bluetoothctl remove <address>` forgets the pairing. Then delete the line from `~/.config/superpen/tablets` and run `superpen pair` again.
 
 ## How it works
