@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SuperPen
+Comment=Use your tablet as a Bluetooth pen tablet (open SuperPen on the tablet first)
+Exec=superpen
+Icon=superpen
+Terminal=false
+Categories=Utility;Graphics;
+Keywords=pen;tablet;supernote;bluetooth;drawing;

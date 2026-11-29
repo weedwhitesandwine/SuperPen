@@ -1,0 +1,116 @@
+#!/bin/bash
+# superpen: use a tablet running the SuperPen app as a Bluetooth pen tablet on Linux.
+#
+#   superpen          connect to a paired tablet and make the link fast (asks for your password)
+#   superpen pair     find a tablet over Bluetooth and pair it (once per tablet)
+#   superpen off      disconnect
+#   superpen list     show the tablets this computer knows
+#
+# Tablets are kept in ~/.config/superpen/tablets, one "ADDRESS Name" per line.
+set -u
+LIST=${XDG_CONFIG_HOME:-$HOME/.config}/superpen/tablets
+HID=00001124-0000-1000-8000-00805f9b34fb
+HERE=$(dirname "$(readlink -f "$0")")
+FASTLINK=""
+for f in "$HERE/../lib/superpen/fastlink.py" "$HERE/fastlink.py"; do [ -f "$f" ] && FASTLINK=$(readlink -f "$f") && break; done
+
+say() { echo "$1"; [ -t 1 ] || notify-send -a SuperPen -i superpen SuperPen "$1" 2>/dev/null; true; }
+need() { command -v "$1" >/dev/null || { say "superpen needs '$1' ($2)"; exit 1; }; }
+need bluetoothctl "install BlueZ"
+need python3 "install Python 3"
+
+# Bluetooth connection handle for an address (lets fastlink act on exactly that link).
+handle() {
+python3 -I - "$1" <<'PY'
+import socket, struct, fcntl, sys
+try:
+    s = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI)
+    buf = bytearray(struct.pack("<HH", 0, 16) + b"\0" * 16 * 16)
+    fcntl.ioctl(s, 0x800448d4, buf)          # HCIGETCONNLIST on hci0
+except OSError:
+    sys.exit(0)
+for i in range(struct.unpack("<H", buf[2:4])[0]):
+    h = struct.unpack("<H", buf[4 + 16*i:6 + 16*i])[0]
+    a = ":".join("%02X" % b for b in reversed(buf[6 + 16*i:12 + 16*i]))
+    if a == sys.argv[1].upper():
+        print(h)
+PY
+}
+
+pen_connected() {   # the tablet's pen service is up as an input device
+    local a=$1
+    bluetoothctl info "$a" 2>/dev/null | grep -q "Connected: yes" || return 1
+    grep -qi "^HID_UNIQ=$a" /sys/bus/hid/devices/0005:*/uevent 2>/dev/null && return 0
+    # some kernels leave HID_UNIQ empty: accept any Bluetooth HID device from this address's name
+    local name; name=$(bluetoothctl info "$a" | sed -n 's/^\s*Name: //p')
+    grep -qx "HID_NAME=$name" /sys/bus/hid/devices/0005:*/uevent 2>/dev/null
+}
+
+tablets() { [ -f "$LIST" ] && grep -v '^\s*\(#\|$\)' "$LIST"; }
+
+case "${1:-}" in
+list)
+    if [ -z "$(tablets)" ]; then echo "No tablets yet. Run: superpen pair"; exit 0; fi
+    tablets | while read -r a n; do
+        st="not connected"; pen_connected "$a" && st="connected"
+        echo "$n  ($a)  $st"
+    done
+    exit 0 ;;
+off)
+    tablets | while read -r a n; do bluetoothctl disconnect "$a" >/dev/null 2>&1; done
+    say "Disconnected."
+    exit 0 ;;
+pair)
+    bluetoothctl power on >/dev/null 2>&1
+    cat <<'EOF'
+Pairing a tablet with this computer:
+  1. On the tablet, turn Bluetooth on and stay on its Bluetooth settings page
+     (that page makes the tablet visible to other devices).
+  2. Wait here while this computer looks for it (about 20 seconds).
+EOF
+    bluetoothctl --timeout 20 scan on >/dev/null 2>&1
+    mapfile -t found < <(bluetoothctl devices | while read -r _ a n; do
+        bluetoothctl info "$a" | grep -q "Paired: yes" && continue
+        [ -n "$n" ] && [ "$n" != "${a//:/-}" ] && echo "$a $n"
+    done)
+    if [ ${#found[@]} -eq 0 ]; then echo "Nothing found. Check the tablet's Bluetooth page is open, then try again."; exit 1; fi
+    echo; echo "Devices found:"
+    for i in "${!found[@]}"; do echo "  $((i+1))) ${found[$i]#* }  (${found[$i]%% *})"; done
+    read -rp "Number of your tablet: " pick
+    [[ "$pick" =~ ^[0-9]+$ ]] && [ "$pick" -ge 1 ] && [ "$pick" -le ${#found[@]} ] || { echo "No such number."; exit 1; }
+    addr=${found[$((pick-1))]%% *}; name=${found[$((pick-1))]#* }
+    echo "Pairing with $name. On the tablet, tap Pair when it asks (the codes match)."
+    { echo "agent KeyboardDisplay"; echo "default-agent"; echo "pair $addr"; sleep 6; echo "yes"; sleep 14
+      echo "trust $addr"; sleep 2; echo "quit"; } | bluetoothctl >/dev/null 2>&1
+    if ! bluetoothctl info "$addr" | grep -q "Paired: yes"; then echo "Pairing didn't finish. Try again, and tap Pair on the tablet."; exit 1; fi
+    bluetoothctl disconnect "$addr" >/dev/null 2>&1
+    mkdir -p "$(dirname "$LIST")"
+    touch "$LIST"; grep -qi "^$addr " "$LIST" || echo "$addr $name" >> "$LIST"
+    echo "Paired. Now open SuperPen on the tablet, then run: superpen"
+    exit 0 ;;
+""|connect) ;;
+*) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
+
+[ -n "$(tablets)" ] || { say "No tablet paired yet. Run: superpen pair"; exit 1; }
+[ -n "$FASTLINK" ] || { say "fastlink.py not found next to superpen. Reinstall SuperPen."; exit 1; }
+bluetoothctl power on >/dev/null 2>&1
+
+# Wait up to ~30 s: the app connects by itself when opened; otherwise we call it.
+found=""
+for i in $(seq 1 10); do
+    while read -r a n; do
+        if pen_connected "$a"; then found="$a $n"; break; fi
+        timeout 4 bluetoothctl connect "$a" "$HID" >/dev/null 2>&1
+    done < <(tablets)
+    [ -n "$found" ] && break
+    sleep 2
+done
+[ -n "$found" ] || { say "Couldn't reach a tablet. Is SuperPen open on it, with Bluetooth on?"; exit 1; }
+addr=${found%% *}; name=${found#* }
+h=$(handle "$addr")
+if [ -n "$h" ] && pkexec "$(command -v python3)" -I "$FASTLINK" "$h" >/dev/null; then
+    say "$name connected — draw away."
+else
+    say "$name connected, but the fast setting wasn't applied, so it will feel laggy. Run superpen again."
+fi

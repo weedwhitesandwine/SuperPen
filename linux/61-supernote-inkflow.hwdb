@@ -1,0 +1,8 @@
+# Supernote's own InkFlow app over USB (Manta and Nomad both show up as 2207:0007).
+# The tablet reports its pen area without a physical size, so libinput ignores it
+# ("missing tablet capabilities: resolution"). This gives it one (units per mm for a
+# Manta-sized area; the exact value only sets the shape libinput assumes).
+# Install: copy to /etc/udev/hwdb.d/, run `systemd-hwdb update`, replug the tablet.
+evdev:input:b0003v2207p0007*
+ EVDEV_ABS_00=::202
+ EVDEV_ABS_01=::151
